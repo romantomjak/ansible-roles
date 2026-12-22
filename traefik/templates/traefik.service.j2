@@ -3,13 +3,15 @@ Description="Traefik - The Cloud Native Edge Router"
 Documentation=https://traefik.io/
 Requires=network-online.target
 After=network-online.target
-ConditionFileNotEmpty=/etc/traefik/traefik.toml
+ConditionFileNotEmpty={{ traefik_config_dir }}/traefik.yml
 
 [Service]
-User=traefik
-Group=traefik
-Environment=CONSUL_HTTP_TOKEN={{ traefik_consul_token }}
-ExecStart=/usr/local/bin/traefik --configFile=/etc/traefik/traefik.toml
+User={{ traefik_user }}
+Group={{ traefik_group }}
+{% for key, value in traefik_environment.items() -%}
+Environment={{ key }}={{ value }}
+{% endfor -%}
+ExecStart=/usr/local/bin/traefik --configFile={{ traefik_config_dir }}/traefik.yml
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 KillMode=process

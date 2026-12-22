@@ -1,38 +1,98 @@
 ---
 # Override these in playbook with 'vars:' block
 
-# The Traefik version to install
-traefik_version: 2.1.2
+# The version of Traefik to install.
+traefik_version: "3.8.3"
 
-# Email address used for automatic SSL registration.
-# LetsEncrypt may contact you on this email address occasionally. Usually,
-# this is to warn you of certificate being close to expiry date.
-traefik_acme_email: test@traefik.io
+# Target architecture. Traefik is supported on amd64, arm64, arm76, armv7,
+# ppc64le, riscv64, s390x and 386 architectures.
+traefik_architecture: amd64
 
-# The CA server to use.
-# By default is set to staging environment. This will allow you to get things
-# right before issuing trusted certificates and reduce the chance of you 
-# running up against rate limits.
-traefik_acme_ca_server: "https://acme-staging-v02.api.letsencrypt.org/directory"
+# System user and group under which the Traefik service runs. The user is
+# created if it does not already exist.
+traefik_user: traefik
+traefik_group: traefik
 
-# Consul server endpoint
-traefik_consul_endpoint: 127.0.0.1:8500
+# Environment variables passed to the Traefik service. Useful for configuring
+# DNS provider credentials and other environment-based settings.
+#
+# Example:
+#   traefik_environment:
+#     CONSUL_HTTP_TOKEN: "{{ traefik_consul_token }}"
+traefik_environment: {}
 
-# Consul Token with read access for Catalog API. See readme
-traefik_consul_token: b1gs33cr3t
+# Directory containing the static Traefik configuration file and any
+# dynamic configuration files managed by this role.
+traefik_config_dir: /etc/traefik
 
-# Do not expose Consul catalog services by default in Traefik.
-# You can expose services manually, by adding tags in consul, e.g.
-# ["traefik.enable=true", "traefik.http.routers.myrouter.rule=Host(`helloworld.com`)
-traefik_consul_exposed_by_default: false
+# Directory for persistent application data, such as ACME certificates
+# and account information. Its contents should be preserved across upgrades.
+traefik_data_dir: /var/lib/traefik
 
-# Enables Traefik dashboard.
-# Warning: Enabling API will expose Træfik's configuration. It is not 
-# recommended in production, unless secured by authentication, 
-# authorizations or IP white listing.
-traefik_dashboard_enabled: false
+# Default Traefik configuration. Set to an empty dictionary ({}) to disable
+# all role-provided defaults and manage the entire configuration via the
+# traefik_config variable. This variable is merged with traefik_config before
+# being written to disk.
+traefik_config_defaults:
+  log:
+    level: INFO
+  
+  entryPoints:
+    web:
+      address: ":80"
+      http:
+        redirections:
+          entryPoint:
+            to: websecure
+            scheme: https
+            permanent: true
+    websecure:
+      address: ":443"
+  
+  providers:
+    file:
+      directory: "{{ traefik_config_dir }}/traefik.d"
+      watch: true
 
-# Enables Traefik's dashboard IP white listing.
-# Warning: This setting has no effect unless traefik_dashboard_enabled
-# is set to true.
-traefik_dashboard_trusted_ip_range: ["127.0.0.0/24"]
+# Static configuration using Traefik's native YAML schema. Each top-level
+# key replaces the corresponding section in traefik_config_defaults.
+#
+# Changes to the static configuration require a service restart.
+#
+# Example:
+#   traefik_config:
+#     log:
+#       level: DEBUG
+#     certificatesResolvers:
+#       letsencrypt:
+#         acme:
+#           email: admin@example.com
+#           storage: "{{ traefik_data_dir }}/acme.json"
+#           httpChallenge:
+#             entryPoint: web
+traefik_config: {}
+
+# Dynamic configuration for routers, services, middlewares and TLS.
+# Each top-level key defines a separate file under traefik.d, without
+# the extension. Changes are automatically reloaded when the file
+# provider watches this directory. Requires the file provider to be
+# enabled and configured.
+#
+# Example:
+#   traefik_dynamic_config:
+#     example: # written out as traefik.d/example.yml
+#       http:
+#         routers:
+#           example:
+#             rule: "Host(`example.com`)"
+#             service: example
+#             entryPoints:
+#               - websecure
+#             tls:
+#               certResolver: letsencrypt
+#         services:
+#           example:
+#             loadBalancer:
+#               servers:
+#                 - url: http://localhost:8080
+traefik_dynamic_config: {}

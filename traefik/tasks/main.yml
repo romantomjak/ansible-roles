@@ -2,23 +2,30 @@
 # Installs Traefik edge router
 
 - name: Create group
-  group: name=traefik state=present
+  group: name="{{ traefik_group }}" state=present
   become: true
 
 - name: Create user
   user:
-    name: traefik
-    groups: traefik
+    name: "{{ traefik_user }}"
+    groups: "{{ traefik_group }}"
     system: true
     shell: /bin/false
     create_home: true
-    home: /etc/traefik
+    home: "{{ traefik_config_dir }}"
+  become: true
+
+# Traefik needs access to the docker socket to read container labels
+- name: Add traefik user to the docker group
+  user:
+    name: "{{ traefik_user }}"
+    groups: docker
+    append: yes
   become: true
 
 - name: Download and install Traefik
   unarchive:
-    creates: /usr/local/bin/traefik
-    src: https://github.com/containous/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_linux_amd64.tar.gz
+    src: https://github.com/traefik/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_{{ ansible_system | lower }}_{{ traefik_architecture }}.tar.gz
     dest: /usr/local/bin/
     remote_src: yes
     owner: root
@@ -28,38 +35,39 @@
 
 - name: Copy configuration
   template:
-    src: templates/traefik.toml.j2
-    dest: /etc/traefik/traefik.toml
-    owner: traefik
-    group: traefik
+    src: templates/traefik.yml.j2
+    dest: "{{ traefik_config_dir }}/traefik.yml"
+    owner: "{{ traefik_user }}"
+    group: "{{ traefik_group }}"
     mode: 0640
   become: true
 
 - name: Create directory for dynamic configuration
   file:
-    path: "/etc/traefik/dynamic"
+    path: "{{ traefik_config_dir }}/traefik.d"
     state: directory
-    owner: traefik
-    group: traefik
+    owner: "{{ traefik_user }}"
+    group: "{{ traefik_group }}"
     mode: "u=rwx,g=rx,o=rx"
   become: true
 
-- name: Copy dashboard configuration
-  template:
-    src: templates/dashboard.toml.j2
-    dest: /etc/traefik/dynamic/dashboard.toml
-    owner: traefik
-    group: traefik
-    mode: 0640
+- name: Write out dynamic configuration
+  copy:
+    content: "{{ item.value | to_nice_yaml(indent=2, sort_keys=false) }}"
+    dest: "{{ traefik_config_dir }}/traefik.d/{{ item.key }}.yml"
+    owner: "{{ traefik_user }}"
+    group: "{{ traefik_group }}"
+    mode: "u=rwx,g=rx,o=rx"
+  loop: "{{ traefik_dynamic_config | dict2items }}"
   become: true
 
-- name: Copy https redirect configuration
-  template:
-    src: templates/redirect-to-https.toml.j2
-    dest: /etc/traefik/dynamic/redirect-to-https.toml
-    owner: traefik
-    group: traefik
-    mode: 0640
+- name: Create directory for application data
+  file:
+    path: "{{ traefik_data_dir }}"
+    state: directory
+    owner: "{{ traefik_user }}"
+    group: "{{ traefik_group }}"
+    mode: "u=rwx,g=rx,o=rx"
   become: true
 
 - name: Copy service template
@@ -68,16 +76,7 @@
     dest: /etc/systemd/system/traefik.service
     owner: root
     group: root
-    mode: "u=rwx,g=rwx,o=rwx"
-  become: true
-
-- name: Create directory for keeping logs
-  file:
-    path: "/var/log/traefik"
-    state: directory
-    owner: traefik
-    group: traefik
-    mode: "u=rwx,g=rx,o=rx"
+    mode: "u=rw,g=r,o=r"
   become: true
 
 - name: Start Traefik

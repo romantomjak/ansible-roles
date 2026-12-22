@@ -1,0 +1,5 @@
+# {{ ansible_managed }}. Created on {{ template_run_date }}
+
+{{ traefik_config_defaults
+   | combine(traefik_config)
+   | to_nice_yaml(indent=2, sort_keys=false) }}
